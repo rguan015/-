@@ -1,0 +1,68 @@
+-- 1️⃣ 清理資料，建立乾淨表 + 是否及格
+DROP TABLE IF EXISTS grades_clean;
+
+CREATE TABLE grades_clean AS
+SELECT DISTINCT
+  學年,
+  學期,
+  學號,
+  姓名,
+  系所,
+  班級,
+  當期課號,
+  課程名稱,
+  學分數,
+  開課單位,
+  教師名稱,
+  學期成績,
+  CASE 
+    WHEN 學期成績 >= 60 THEN 1 
+    ELSE 0 
+  END AS 是否及格
+FROM grades_all
+WHERE
+  學年 IS NOT NULL
+  AND 學期 IS NOT NULL
+  AND 學分數 IS NOT NULL
+  AND 學期成績 IS NOT NULL   -- 若允許空白成績，這行可刪
+
+  AND TRIM(學號)       <> ''
+  AND TRIM(姓名)       <> ''
+  AND TRIM(系所)       <> ''
+  AND TRIM(班級)       <> ''
+  AND TRIM(當期課號)   <> ''
+  AND TRIM(課程名稱)   <> ''
+  AND TRIM(開課單位)   <> ''
+  AND TRIM(教師名稱)   <> '';
+
+-- 2️⃣ 計算每位老師每堂課的最高不及格率，建立結果表
+DROP TABLE IF EXISTS teacher_course_failrate;
+
+CREATE TABLE teacher_course_failrate AS
+WITH course_term AS (
+  SELECT
+    教師名稱,
+    課程名稱,
+    當期課號,
+    學年,
+    學期,
+    COUNT(*)                                                   AS 修課人數,
+    SUM(CASE WHEN 是否及格 = 0 THEN 1 ELSE 0 END)             AS 不及格人數,
+    SUM(CASE WHEN 是否及格 = 0 THEN 1 ELSE 0 END) / COUNT(*)  AS 不及格率
+  FROM grades_clean
+  GROUP BY 教師名稱, 課程名稱, 當期課號, 學年, 學期
+)
+SELECT
+  教師名稱,
+  課程名稱,
+  當期課號,
+  ROUND(MAX(不及格率) * 100, 2) AS 最高不及格率_pct,
+  SUBSTRING_INDEX(
+    GROUP_CONCAT(CONCAT(學年, '-', 學期, ' (', ROUND(不及格率*100,2), '%)')
+                 ORDER BY 不及格率 DESC
+                 SEPARATOR ','),
+    ',', 1
+  ) AS 發生學期與比例
+FROM course_term
+GROUP BY 教師名稱, 課程名稱, 當期課號
+ORDER BY 最高不及格率_pct DESC, 教師名稱, 課程名稱;
